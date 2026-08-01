@@ -3,6 +3,10 @@
 namespace Dedoc\Scramble\Tests\Attributes;
 
 use Dedoc\Scramble\Attributes\Endpoint;
+use Dedoc\Scramble\Attributes\Group;
+use Dedoc\Scramble\Generator;
+use Dedoc\Scramble\Scramble;
+use Illuminate\Routing\Route as IlluminateRoute;
 use Illuminate\Support\Facades\Route;
 
 it('attaches operation ID to controller action', function () {
@@ -57,6 +61,65 @@ it('uses the method provided in endpoint', function () {
     expect($openApiDocument['paths']['/test'])->toHaveKeys(['patch']);
 });
 
+it('allows sorting endpoints by weight', function () {
+    Route::get('api/activate', EndpointWeightTest_Activate_Controller::class);
+    Route::get('api/show', EndpointWeightTest_Show_Controller::class);
+    Route::get('api/list', EndpointWeightTest_List_Controller::class);
+
+    Scramble::routes(fn (IlluminateRoute $r) => in_array($r->uri, ['api/activate', 'api/show', 'api/list']));
+
+    $openApiDoc = app()->make(Generator::class)();
+
+    expect(array_keys($openApiDoc['paths']))->toBe(['/list', '/show', '/activate']);
+});
+
+it('preserves registration order when endpoint weight is omitted', function () {
+    Route::get('api/activate', EndpointWeightTest_NoWeight_Activate_Controller::class);
+    Route::get('api/show', EndpointWeightTest_NoWeight_Show_Controller::class);
+    Route::get('api/list', EndpointWeightTest_NoWeight_List_Controller::class);
+
+    Scramble::routes(fn (IlluminateRoute $r) => in_array($r->uri, ['api/activate', 'api/show', 'api/list']));
+
+    $openApiDoc = app()->make(Generator::class)();
+
+    expect(array_keys($openApiDoc['paths']))->toBe(['/activate', '/show', '/list']);
+});
+
+it('preserves registration order when endpoint uses default weight', function () {
+    Route::get('api/a', EndpointWeightTest_DefaultWeight_A_Controller::class);
+    Route::get('api/b', EndpointWeightTest_DefaultWeight_B_Controller::class);
+    Route::get('api/c', EndpointWeightTest_DefaultWeight_C_Controller::class);
+
+    Scramble::routes(fn (IlluminateRoute $r) => in_array($r->uri, ['api/a', 'api/b', 'api/c']));
+
+    $openApiDoc = app()->make(Generator::class)();
+
+    expect(array_keys($openApiDoc['paths']))->toBe(['/a', '/b', '/c']);
+});
+
+it('sorts by endpoint weight within the same group', function () {
+    Route::get('api/activate', EndpointWeightTest_Grouped_Activate_Controller::class);
+    Route::get('api/show', EndpointWeightTest_Grouped_Show_Controller::class);
+    Route::get('api/list', EndpointWeightTest_Grouped_List_Controller::class);
+
+    Scramble::routes(fn (IlluminateRoute $r) => in_array($r->uri, ['api/activate', 'api/show', 'api/list']));
+
+    $openApiDoc = app()->make(Generator::class)();
+
+    expect(array_keys($openApiDoc['paths']))->toBe(['/list', '/show', '/activate']);
+});
+
+it('keeps group weight as the primary sort key over endpoint weight', function () {
+    Route::get('api/a', EndpointWeightTest_GroupPrimary_A_Controller::class);
+    Route::get('api/b', EndpointWeightTest_GroupPrimary_B_Controller::class);
+
+    Scramble::routes(fn (IlluminateRoute $r) => in_array($r->uri, ['api/a', 'api/b']));
+
+    $openApiDoc = app()->make(Generator::class)();
+
+    expect(array_keys($openApiDoc['paths']))->toBe(['/b', '/a']);
+});
+
 class AController_EndpointTest
 {
     #[Endpoint(operationId: 'do_something_magic')]
@@ -104,4 +167,96 @@ class EController_EndpointTest
     {
         return something_unknown();
     }
+}
+
+class EndpointWeightTest_Activate_Controller
+{
+    #[Endpoint(weight: 2)]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_Show_Controller
+{
+    #[Endpoint(weight: 1)]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_List_Controller
+{
+    #[Endpoint(weight: 0)]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_NoWeight_Activate_Controller
+{
+    #[Group(name: 'Users')]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_NoWeight_Show_Controller
+{
+    #[Group(name: 'Users')]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_NoWeight_List_Controller
+{
+    #[Group(name: 'Users')]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_DefaultWeight_A_Controller
+{
+    #[Group(name: 'Users')]
+    #[Endpoint(title: 'A')]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_DefaultWeight_B_Controller
+{
+    #[Group(name: 'Users')]
+    #[Endpoint(title: 'B')]
+    public function __invoke() {}
+}
+
+class EndpointWeightTest_DefaultWeight_C_Controller
+{
+    #[Group(name: 'Users')]
+    #[Endpoint(title: 'C')]
+    public function __invoke() {}
+}
+
+#[Group(name: 'Users', weight: 0)]
+class EndpointWeightTest_Grouped_Activate_Controller
+{
+    #[Endpoint(weight: 2)]
+    public function __invoke() {}
+}
+
+#[Group(name: 'Users', weight: 0)]
+class EndpointWeightTest_Grouped_Show_Controller
+{
+    #[Endpoint(weight: 1)]
+    public function __invoke() {}
+}
+
+#[Group(name: 'Users', weight: 0)]
+class EndpointWeightTest_Grouped_List_Controller
+{
+    #[Endpoint(weight: 0)]
+    public function __invoke() {}
+}
+
+#[Group(name: 'Later', weight: 1)]
+class EndpointWeightTest_GroupPrimary_A_Controller
+{
+    #[Endpoint(weight: 0)]
+    public function __invoke() {}
+}
+
+#[Group(name: 'Earlier', weight: 0)]
+class EndpointWeightTest_GroupPrimary_B_Controller
+{
+    #[Endpoint(weight: 10)]
+    public function __invoke() {}
 }
